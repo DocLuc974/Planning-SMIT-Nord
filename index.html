@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Planning ID" />
+<meta name="theme-color" content="#1e293b" />
+<link rel="manifest" href='data:application/manifest+json,{"name":"Planning Infectiologie","short_name":"Planning ID","start_url":".","display":"standalone","background_color":"#f8fafc","theme_color":"#1e293b","icons":[]}' />
+<title>Planning Infectiologie</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  html, body { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; }
+  ::-webkit-scrollbar { height: 8px; width: 8px; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+</style>
+</head>
+<body class="bg-slate-50">
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useCallback } = React;
+
+let memStore = {};
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch (e) { return memStore[key] != null ? memStore[key] : null; } },
+  set(key, val) { try { localStorage.setItem(key, val); } catch (e) { memStore[key] = val; } },
+};
+
+const TEAM_NAMES = ["MPM", "SH", "GW", "LB", "EF", "BK", "Mélanie", "Aurore", "Lotfi", "RR", "jolan"];
+const DEFAULT_TEAM = TEAM_NAMES.map((name, i) => ({ id: "p" + i, name, note: name === "RR" ? "Cegidd uniquement" : "" }));
+
+const DEFAULT_ACTIVITIES = [
+  { id: "a_avis", label: "avis", color: "#FFC000", text: "#000000", fixed: [] },
+  { id: "a_admin", label: "admin", color: "#FFF2CC", text: "#000000", fixed: [] },
+  { id: "a_consult", label: "Consultation", color: "#5B9BD5", text: "#FFFFFF", fixed: [] },
+  { id: "a_hospit", label: "Hospit", color: "#C55A11", text: "#FFFFFF", fixed: [] },
+  { id: "a_cegidd", label: "Cegidd", color: "#9DC3E6", text: "#000000", fixed: [] },
+  { id: "a_vacc_int", label: "vaccination inter", color: "#70AD47", text: "#FFFFFF", fixed: ["lun:am", "mer:pm"] },
+  { id: "a_vacc_id", label: "vaccination ID", color: "#2E8B86", text: "#FFFFFF", fixed: ["lun:am", "jeu:pm"] },
+  { id: "a_vacc_lepto", label: "vaccination lepto", color: "#A9D08E", text: "#000000", fixed: ["ven:am"] },
+  { id: "a_mpox", label: "vaccin MPOX", color: "#BDD7EE", text: "#000000", fixed: ["ven:pm"] },
+  { id: "a_hlm", label: "Action hors les murs", color: "#FFD966", text: "#000000", fixed: [] },
+  { id: "a_recherche", label: "Recherche Clinique", color: "#D9D9D9", text: "#000000", fixed: [] },
+  { id: "a_conge", label: "congé", color: "#808080", text: "#FFFFFF", fixed: [] },
+  { id: "a_formation", label: "formation", color: "#FFFFFF", text: "#2E75B6", fixed: [] },
+  { id: "a_du", label: "DU", color: "#FFFFFF", text: "#2E75B6", fixed: [] },
+  { id: "a_cours", label: "COURS", color: "#FFFFFF", text: "#2E75B6", fixed: [] },
+  { id: "a_univ", label: "Activité universitaire", color: "#FFFFFF", text: "#548235", fixed: [] },
+];
+
+const DEFAULT_INDISPO = {
+  p5: { "mar:am": true, "mar:pm": true, "mer:am": true, "mer:pm": true },
+  p1: { "mer:pm": true, "jeu:pm": true },
+};
+const DEFAULT_STAFF_RECURRING = {
+  lun: "Staff pied diabétique 12h / Staff infectieux 13h30",
+  mar: "", mer: "Staff ortho septique 16h", jeu: "Staff EI 8h15", ven: "Staff service 8h15 / Biblio 14h",
+};
+const HLM_OPTIONS = ["Testing day", "Lycée", "Univ", "Aeroport", "GHER", "Maraude", "RSMA"];
+const NIGHTS = ["lun", "mar", "mer", "jeu"];
+const NIGHT_OFFSET = { lun: 0, mar: 1, mer: 2, jeu: 3 };
+
+const CONGE_STATUSES = [
+  { id: "desiderata", label: "Désidérata", color: "#FCE4D6", text: "#7f4a2a" },
+  { id: "conge", label: "Congé", color: "#F4B183", text: "#5a2d0c" },
+  { id: "valide", label: "Congé validé", color: "#ED7D31", text: "#FFFFFF" },
+  { id: "univ", label: "Univ", color: "#70AD47", text: "#FFFFFF" },
+];
+const DAYS = [
+  { id: "lun", label: "Lundi", we: false }, { id: "mar", label: "Mardi", we: false },
+  { id: "mer", label: "Mercredi", we: false }, { id: "jeu", label: "Jeudi", we: false },
+  { id: "ven", label: "Vendredi", we: false }, { id: "sam", label: "Samedi", we: true },
+  { id: "dim", label: "Dimanche", we: true },
+];
+const WEEKDAYS = DAYS.filter((d) => !d.we);
+const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+function slotLabel(slot) {
+  const parts = slot.split(":");
+  const day = DAYS.find((x) => x.id === parts[0]);
+  return (day ? day.label : parts[0]) + " " + (parts[1] === "am" ? "matin" : "après-midi");
+}
+function mondayOfISOWeek(week, year) {
+  const simple = new Date(year, 0, 1 + (week - 1) * 7);
+  const dow = simple.getDay();
+  const monday = new Date(simple);
+  if (dow <= 4) monday.setDate(simple.getDate() - simple.getDay() + 1);
+  else monday.setDate(simple.getDate() + 8 - simple.getDay());
+  return monday;
+}
+function isoWeeksInYear(year) {
+  const d = new Date(year, 11, 31);
+  const day = d.getDay() || 7;
+  d.setDate(d.getDate() + 4 - day);
+  const yearStart = new Date(d.getFullYear(), 0, 1);
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+}
+function isoWeekOf(date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+}
+function fmtDM(date) { return date.getDate() + "/" + (date.getMonth() + 1); }
+function addDays(date, n) { const d = new Date(date); d.setDate(d.getDate() + n); return d; }
+function dateKey(d) { return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+function mondayOfDate(date) { const d = new Date(date); const off = (d.getDay() + 6) % 7; d.setDate(d.getDate() - off); return d; }
+function weeksOfMonth(year, monthIndex) {
+  const last = new Date(year, monthIndex + 1, 0);
+  let cur = mondayOfDate(new Date(year, monthIndex, 1));
+  const out = [];
+  while (cur <= last) { out.push(isoWeekOf(cur)); cur = addDays(cur, 7); }
+  return out;
+}
+function easterSunday(year) {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(year, month - 1, day);
+}
+function holidaysForYear(year) {
+  const easter = easterSunday(year);
+  const map = {};
+  function add(date, name) { map[dateKey(date)] = name; }
+  add(new Date(year, 0, 1), "Jour de l'an");
+  add(addDays(easter, 1), "Lundi de Paques");
+  add(new Date(year, 4, 1), "Fete du travail");
+  add(new Date(year, 4, 8), "Victoire 1945");
+  add(addDays(easter, 39), "Ascension");
+  add(addDays(easter, 50), "Lundi de Pentecote");
+  add(new Date(year, 6, 14), "Fete nationale");
+  add(new Date(year, 7, 15), "Assomption");
+  add(new Date(year, 10, 1), "Toussaint");
+  add(new Date(year, 10, 11), "Armistice");
+  add(new Date(year, 11, 20), "Abolition esclavage (974)");
+  add(new Date(year, 11, 25), "Noel");
+  return map;
+}
+function getCurrentWeek(year) {
+  const now = new Date();
+  if (now.getFullYear() !== year) return 1;
+  const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+}
+
+/* Congés au niveau du jour : clé pid:week:dayId */
+function weekSummary(state, pid, w) {
+  const sts = WEEKDAYS.map((d) => state.conges[pid + ":" + w + ":" + d.id] || null);
+  const present = sts.filter(Boolean);
+  if (present.length === 0) return null;
+  const allSame = present.length === WEEKDAYS.length && present.every((x) => x === present[0]);
+  const order = ["valide", "conge", "univ", "desiderata"];
+  let rep = null;
+  for (let i = 0; i < order.length; i++) { if (present.indexOf(order[i]) >= 0) { rep = order[i]; break; } }
+  return { full: allSame, status: rep };
+}
+function weekHasLeave(state, pid, w) {
+  return WEEKDAYS.some((d) => { const st = state.conges[pid + ":" + w + ":" + d.id]; return st === "conge" || st === "valide"; });
+}
+function migrateConges(s) {
+  if (!s.conges) return;
+  const keys = Object.keys(s.conges);
+  if (!keys.some((k) => k.split(":").length === 2)) return;
+  const next = {};
+  keys.forEach((k) => {
+    const p = k.split(":");
+    if (p.length === 2) { WEEKDAYS.forEach((d) => { next[p[0] + ":" + p[1] + ":" + d.id] = s.conges[k]; }); }
+    else next[k] = s.conges[k];
+  });
+  s.conges = next;
+}
+
+const STORAGE_KEY = "planning_infectio_app_v1";
+const DEFAULT_STATE = {
+  year: 2026, team: DEFAULT_TEAM, activities: DEFAULT_ACTIVITIES,
+  indispo: DEFAULT_INDISPO, staffRecurring: DEFAULT_STAFF_RECURRING,
+  conges: {}, hebdo: {}, staff: {}, hlm: {}, astreinte: {},
+  congeMax: 3, targetHospit: 2, targetAvis: 2, adminPin: "infectio974",
+};
+
+function MiniCalendar({ planningYear, selectedWeek, onPick }) {
+  const init = mondayOfISOWeek(selectedWeek, planningYear);
+  const [view, setView] = useState(new Date(init.getFullYear(), init.getMonth(), 1));
+  const holidays = holidaysForYear(planningYear);
+  const year = view.getFullYear(), month = view.getMonth();
+  const startOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < startOffset; i++) cells.push(null);
+  for (let dd = 1; dd <= daysInMonth; dd++) cells.push(new Date(year, month, dd));
+  while (cells.length % 7 !== 0) cells.push(null);
+  const rows = [];
+  for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+  const letters = ["L", "M", "M", "J", "V", "S", "D"];
+  return (
+    <div className="absolute top-full left-0 mt-1 z-30 bg-white border border-slate-200 rounded-lg shadow-lg p-2 w-72" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center justify-between mb-1.5">
+        <button onClick={() => setView(new Date(year, month - 1, 1))} className="px-2 py-1 hover:bg-slate-100 rounded">‹</button>
+        <span className="text-sm font-medium capitalize">{view.toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}</span>
+        <button onClick={() => setView(new Date(year, month + 1, 1))} className="px-2 py-1 hover:bg-slate-100 rounded">›</button>
+      </div>
+      <table className="border-collapse w-full text-[11px]">
+        <thead><tr className="text-slate-400"><th className="p-0.5 font-normal w-7">Sem</th>{letters.map((d, i) => <th key={i} className="p-0.5 font-normal">{d}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((row, ri) => {
+            const rep = row.find(Boolean);
+            const rowWeek = rep ? isoWeekOf(rep) : null;
+            return (
+              <tr key={ri}>
+                <td className="p-0"><button onClick={() => rowWeek && onPick(rowWeek)} className="w-full text-center text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded text-[10px] py-0.5">{rowWeek}</button></td>
+                {row.map((date, di) => {
+                  if (!date) return <td key={di} />;
+                  const wk = isoWeekOf(date);
+                  const sel = wk === selectedWeek;
+                  const hol = holidays[dateKey(date)];
+                  return <td key={di} className="p-0 text-center"><button onClick={() => onPick(wk)} title={hol || ""} className={"w-7 h-7 rounded leading-none " + (sel ? "bg-slate-800 text-white font-semibold" : "hover:bg-slate-100") + (hol ? " ring-1 ring-rose-300" : "")}>{date.getDate()}</button></td>;
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PinModal({ onClose, onSubmit }) {
+  const [val, setVal] = useState("");
+  const [err, setErr] = useState(false);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white rounded-xl p-5 w-full max-w-xs" onClick={(e) => e.stopPropagation()}>
+        <h3 className="font-semibold text-slate-700 mb-3">Code administrateur</h3>
+        <input type="password" autoFocus value={val} onChange={(e) => { setVal(e.target.value); setErr(false); }}
+          onKeyDown={(e) => { if (e.key === "Enter") { if (onSubmit(val)) onClose(); else setErr(true); } }}
+          className={"w-full px-3 py-2 border rounded-lg mb-2 " + (err ? "border-red-400" : "border-slate-300")} placeholder="Code" />
+        {err && <p className="text-xs text-red-500 mb-2">Code incorrect.</p>}
+        <div className="flex gap-2">
+          <button onClick={onClose} className="flex-1 px-3 py-2 text-sm rounded-lg border border-slate-200 text-slate-600">Annuler</button>
+          <button onClick={() => { if (onSubmit(val)) onClose(); else setErr(true); }} className="flex-1 px-3 py-2 text-sm rounded-lg bg-slate-800 text-white">Valider</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [state, setState] = useState(null);
+  const [tab, setTab] = useState("hebdo");
+  const [admin, setAdmin] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
+  const [saved, setSaved] = useState(true);
+
+  useEffect(() => {
+    try {
+      const raw = store.get(STORAGE_KEY);
+      const parsed = raw ? Object.assign({}, DEFAULT_STATE, JSON.parse(raw)) : Object.assign({}, DEFAULT_STATE);
+      migrateConges(parsed);
+      setState(parsed);
+    } catch (e) { setState(Object.assign({}, DEFAULT_STATE)); }
+  }, []);
+
+  useEffect(() => {
+    if (!state) return;
+    setSaved(false);
+    const t = setTimeout(() => { store.set(STORAGE_KEY, JSON.stringify(state)); setSaved(true); }, 500);
+    return () => clearTimeout(t);
+  }, [state]);
+
+  const update = useCallback((fn) => setState((s) => { const n = structuredClone(s); fn(n); return n; }), []);
+
+  function exportJSON() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "planning_infectiologie_" + state.year + ".json";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+  function importJSON(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try { const data = JSON.parse(reader.result); const merged = Object.assign({}, DEFAULT_STATE, data); migrateConges(merged); setState(merged); }
+      catch (err) { alert("Fichier illisible."); }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }
+
+  if (!state) return <div className="p-8 text-center text-slate-500">Chargement…</div>;
+
+  const TABS = [
+    { id: "hebdo", label: "Planning" },
+    { id: "conges", label: "Congés" },
+    { id: "astreinte", label: "Astreinte" },
+    { id: "dashboard", label: "Bilan" },
+  ];
+  if (admin) TABS.push({ id: "config", label: "Configuration" });
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <div className="border-b border-slate-200 bg-white sticky top-0 z-20">
+        <div className="px-3 py-2 flex items-center gap-2 flex-wrap">
+          <span className="font-semibold text-slate-700 text-sm">Infectiologie · {state.year}</span>
+          <span className={"text-[10px] px-2 py-0.5 rounded-full " + (admin ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500")}>
+            {admin ? "ADMIN" : "Consultation"}
+          </span>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button onClick={exportJSON} className="text-xs px-2 py-1 rounded border border-slate-200 text-slate-600">Exporter</button>
+            <label className="text-xs px-2 py-1 rounded border border-slate-200 text-slate-600 cursor-pointer">Importer<input type="file" accept="application/json" onChange={importJSON} className="hidden" /></label>
+            {admin ? (
+              <button onClick={() => setAdmin(false)} className="text-xs px-2 py-1 rounded bg-slate-800 text-white">Quitter admin</button>
+            ) : (
+              <button onClick={() => setPinOpen(true)} className="text-xs px-2 py-1 rounded bg-slate-800 text-white">Mode admin</button>
+            )}
+          </div>
+        </div>
+        <div className="px-2 pb-1.5 flex gap-1 overflow-x-auto">
+          {TABS.map((t) => (
+            <button key={t.id} onClick={() => setTab(t.id)}
+              className={"px-3 py-1.5 rounded-md text-sm whitespace-nowrap " + (tab === t.id ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100")}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!admin && (
+        <div className="bg-blue-50 text-blue-800 text-xs px-3 py-1.5 text-center">Mode consultation (lecture seule). Passez en mode admin pour modifier.</div>
+      )}
+
+      <div className="p-3">
+        {tab === "hebdo" && <HebdoTab state={state} update={update} admin={admin} />}
+        {tab === "conges" && <CongesTab state={state} update={update} admin={admin} />}
+        {tab === "astreinte" && <AstreinteTab state={state} update={update} admin={admin} />}
+        {tab === "dashboard" && <DashboardTab state={state} />}
+        {tab === "config" && admin && <ConfigTab state={state} update={update} />}
+      </div>
+
+      <div className="text-center text-[10px] text-slate-400 pb-4">{saved ? "Enregistré sur cet appareil" : "Enregistrement…"} · Application autonome</div>
+
+      {pinOpen && <PinModal onClose={() => setPinOpen(false)} onSubmit={(v) => { if (v === state.adminPin) { setAdmin(true); return true; } return false; }} />}
+    </div>
+  );
+}
+
+function WeekGrid({ state, update, week, brush, eraser, admin }) {
+  const monday = mondayOfISOWeek(week, state.year);
+  const holidays = holidaysForYear(state.year);
+  const dayInfo = DAYS.map((d, i) => { const date = addDays(monday, i); return Object.assign({}, d, { date, holiday: holidays[dateKey(date)] || null }); });
+
+  function act(id) { return state.activities.find((a) => a.id === id); }
+  function getCell(pid, day, half) { return state.hebdo[week + ":" + pid + ":" + day + ":" + half]; }
+  function isOff(pid, day, half) { return !!(state.indispo[pid] && state.indispo[pid][day + ":" + half]); }
+  function paint(pid, day, half) {
+    if (!admin || isOff(pid, day, half)) return;
+    update((s) => { const k = week + ":" + pid + ":" + day + ":" + half; if (eraser) delete s.hebdo[k]; else s.hebdo[k] = brush; });
+  }
+  function coverage(activityId, dayId) { return state.team.filter((p) => getCell(p.id, dayId, "am") === activityId || getCell(p.id, dayId, "pm") === activityId).length; }
+
+  const fixedGaps = [];
+  state.activities.filter((a) => a.fixed && a.fixed.length).forEach((a) => {
+    a.fixed.forEach((slot) => {
+      const parts = slot.split(":");
+      const di = dayInfo.find((x) => x.id === parts[0]);
+      if (di && di.holiday) return;
+      if (!state.team.some((p) => getCell(p.id, parts[0], parts[1]) === a.id)) fixedGaps.push({ act: a, slot });
+    });
+  });
+  const ast = state.astreinte[week] || {};
+
+  return (
+    <div>
+      {admin && fixedGaps.length > 0 && (
+        <div className="mb-2 p-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+          <span className="font-medium">Créneaux fixes à pourvoir : </span>
+          {fixedGaps.map((g, i) => <span key={i}>{i > 0 ? " / " : ""}{g.act.label} ({slotLabel(g.slot)})</span>)}
+        </div>
+      )}
+      <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+        <table className="border-collapse text-xs w-full table-fixed" style={{ minWidth: 720 }}>
+          <colgroup>
+            <col style={{ width: 80 }} />
+            {DAYS.map((d) => <col key={d.id} />)}
+          </colgroup>
+          <thead>
+            <tr>
+              <th className="sticky left-0 bg-slate-100 z-10 border border-slate-200 p-1"></th>
+              {dayInfo.map((d) => (
+                <th key={d.id} className={"border border-slate-200 p-1 " + (d.holiday ? "bg-slate-800 text-white" : d.we ? "bg-amber-100" : "bg-slate-100")}>
+                  <div>{d.label}</div>
+                  <div className={"font-normal " + (d.holiday ? "text-slate-300" : "text-slate-400")}>{fmtDM(d.date)}</div>
+                  {d.holiday && <div className="text-[8px] text-amber-200 leading-tight truncate">{d.holiday}</div>}
+                </th>
+              ))}
+            </tr>
+            <tr>
+              <th className="sticky left-0 bg-blue-50 z-10 border border-slate-200 p-1 text-slate-600 align-top">Staff</th>
+              {dayInfo.map((d) => {
+                if (d.we) return <td key={d.id} className="border border-slate-200 bg-amber-50" />;
+                if (d.holiday) return <td key={d.id} className="border border-slate-200 bg-slate-900" title={d.holiday} />;
+                const rec = state.staffRecurring && state.staffRecurring[d.id] ? state.staffRecurring[d.id] : "";
+                const recFull = (d.id === "jeu" && week % 2 === 0) ? (rec ? rec + " / Réa péd 14h30" : "Réa péd 14h30") : rec;
+                return (
+                  <td key={d.id} className="border border-slate-200 p-0 align-top bg-blue-50">
+                    <div className="flex flex-col">
+                      {recFull && <div className="px-1 pt-0.5 text-[9px] leading-tight text-slate-500 break-words">{recFull}</div>}
+                      <input value={state.staff[week + ":" + d.id] || ""} placeholder={admin ? "+ staff" : ""} readOnly={!admin}
+                        onChange={(e) => update((s) => { s.staff[week + ":" + d.id] = e.target.value; })}
+                        className={"w-full px-1 py-0.5 text-[10px] bg-transparent text-center outline-none placeholder:text-slate-300 " + (recFull ? "border-t border-blue-100 mt-0.5" : "h-8")} />
+                    </div>
+                  </td>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {state.team.map((p) => {
+              const sum = weekSummary(state, p.id, week);
+              const badge = sum ? CONGE_STATUSES.find((x) => x.id === sum.status) : null;
+              return (
+                <tr key={p.id}>
+                  <th className="sticky left-0 bg-white z-10 border border-slate-200 p-1 text-left">
+                    <div className="font-medium">{p.name}</div>
+                    {p.note && <div className="text-[9px] text-slate-400 break-words">{p.note}</div>}
+                    {badge && <div className="text-[9px] px-1 rounded inline-block" style={{ backgroundColor: badge.color, color: badge.text }}>{badge.label}{sum.full ? "" : " (part.)"}</div>}
+                  </th>
+                  {dayInfo.map((d) => {
+                    if (d.we) return <td key={d.id} className="border border-slate-200 bg-slate-50" />;
+                    if (d.holiday) return <td key={d.id} className="border border-slate-200 bg-slate-900" title={d.holiday} />;
+                    return (
+                      <td key={d.id} className="border border-slate-200 p-0">
+                        {["am", "pm"].map((half) => {
+                          if (isOff(p.id, d.id, half)) return <div key={half} className="w-full h-6 bg-slate-900 border-b border-slate-700 last:border-b-0" title="Temps partiel" />;
+                          const a = act(getCell(p.id, d.id, half));
+                          const style = a ? { backgroundColor: a.color, color: a.text, border: a.color === "#FFFFFF" ? "1px solid #e2e8f0" : "none" } : {};
+                          if (!admin) return <div key={half} className="w-full h-6 text-[10px] leading-6 border-b border-slate-100 last:border-b-0 truncate px-0.5 text-center" style={style}>{a ? a.label : ""}</div>;
+                          return <button key={half} onClick={() => paint(p.id, d.id, half)} className="w-full h-6 text-[10px] leading-none border-b border-slate-100 last:border-b-0 hover:opacity-80 truncate px-0.5" style={style}>{a ? a.label : ""}</button>;
+                        })}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+            <tr>
+              <th className="sticky left-0 bg-white z-10 border border-slate-200 px-1 py-0.5 text-left text-[10px] text-slate-400 font-normal">Couv. (H/A)</th>
+              {dayInfo.map((d) => {
+                if (d.we || d.holiday) return <td key={d.id} className={"border border-slate-200 " + (d.holiday ? "bg-slate-100" : "bg-amber-50")} />;
+                const h = coverage("a_hospit", d.id), a = coverage("a_avis", d.id);
+                return (
+                  <td key={d.id} className="border border-slate-200 text-center text-[10px] py-0.5">
+                    <span className={h >= state.targetHospit ? "text-slate-400" : "text-red-500 font-semibold"}>H{h}</span>
+                    <span className="text-slate-300 mx-0.5">/</span>
+                    <span className={a >= state.targetAvis ? "text-slate-400" : "text-red-500 font-semibold"}>A{a}</span>
+                  </td>
+                );
+              })}
+            </tr>
+            <tr>
+              <th className="sticky left-0 bg-slate-800 text-white z-10 border border-slate-700 p-1 text-left">Astreinte</th>
+              {NIGHTS.map((nid) => <td key={nid} className="border border-slate-200 p-1 text-center font-medium text-slate-700 bg-slate-50 truncate">{ast[nid] || "-"}</td>)}
+              <td colSpan={3} className="border border-slate-200 p-1 text-center bg-amber-50">
+                <div className="font-semibold text-slate-700">{ast.weekend || "-"}</div>
+                <div className="text-[9px] text-slate-500">ven. soir à dim.</div>
+              </td>
+            </tr>
+            <tr>
+              <th className="sticky left-0 bg-yellow-50 z-10 border border-slate-200 p-1 text-left text-slate-600 text-[11px]">Hors murs</th>
+              {dayInfo.map((d) => {
+                if (d.we) return <td key={d.id} className="border border-slate-200 bg-amber-50" />;
+                if (d.holiday) return <td key={d.id} className="border border-slate-200 bg-slate-900" title={d.holiday} />;
+                const val = state.hlm[week + ":" + d.id] || "";
+                if (!admin) return <td key={d.id} className="border border-slate-200 bg-yellow-50 text-center text-[10px] py-1 truncate">{val || "-"}</td>;
+                return (
+                  <td key={d.id} className="border border-slate-200 p-0 bg-yellow-50">
+                    <select value={val} onChange={(e) => update((s) => { s.hlm[week + ":" + d.id] = e.target.value; })} className="w-full px-0.5 py-1 text-[10px] bg-transparent outline-none">
+                      <option value="">-</option>
+                      {HLM_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  </td>
+                );
+              })}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function HebdoTab({ state, update, admin }) {
+  const totalWeeks = isoWeeksInYear(state.year);
+  const [week, setWeek] = useState(getCurrentWeek(state.year));
+  const [brush, setBrush] = useState(state.activities[0] ? state.activities[0].id : null);
+  const [eraser, setEraser] = useState(false);
+  const [calOpen, setCalOpen] = useState(false);
+  const [view, setView] = useState("week");
+
+  const monday = mondayOfISOWeek(week, state.year);
+  const isoThu = addDays(monday, 3);
+  const dispMonth = isoThu.getMonth(), dispYear = isoThu.getFullYear();
+  const monthWeeks = weeksOfMonth(dispYear, dispMonth);
+  const monthLabel = new Date(dispYear, dispMonth, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+
+  function navPrev() { if (view === "week") setWeek(Math.max(1, week - 1)); else setWeek(isoWeekOf(new Date(dispYear, dispMonth - 1, 15))); }
+  function navNext() { if (view === "week") setWeek(Math.min(totalWeeks, week + 1)); else setWeek(isoWeekOf(new Date(dispYear, dispMonth + 1, 15))); }
+
+  function applyConges(weeksList) {
+    update((s) => {
+      weeksList.forEach((w) => s.team.forEach((p) => {
+        WEEKDAYS.forEach((d) => {
+          const st = s.conges[p.id + ":" + w + ":" + d.id];
+          if (st === "conge" || st === "valide") ["am", "pm"].forEach((h) => {
+            const blocked = s.indispo[p.id] && s.indispo[p.id][d.id + ":" + h];
+            if (!blocked) s.hebdo[w + ":" + p.id + ":" + d.id + ":" + h] = "a_conge";
+          });
+        });
+      }));
+    });
+  }
+
+  return (
+    <div>
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <div className="flex bg-white rounded-lg border border-slate-200 p-0.5">
+          <button onClick={() => setView("week")} className={"px-3 py-1.5 rounded-md text-sm " + (view === "week" ? "bg-slate-800 text-white" : "text-slate-600")}>Semaine</button>
+          <button onClick={() => setView("month")} className={"px-3 py-1.5 rounded-md text-sm " + (view === "month" ? "bg-slate-800 text-white" : "text-slate-600")}>Mois</button>
+        </div>
+        <div className="relative">
+          <div className="flex items-center gap-1 bg-white rounded-lg border border-slate-200 p-1">
+            <button onClick={navPrev} className="px-2 py-1 hover:bg-slate-100 rounded">‹</button>
+            <button onClick={() => setCalOpen(!calOpen)} className="px-2 text-center hover:bg-slate-50 rounded py-0.5" style={{ minWidth: 130 }}>
+              {view === "week" ? (
+                <div><div className="font-semibold text-sm">Semaine {week} ▾</div><div className="text-xs text-slate-500">{fmtDM(monday)} - {fmtDM(addDays(monday, 6))}</div></div>
+              ) : (<div className="font-semibold text-sm capitalize">{monthLabel} ▾</div>)}
+            </button>
+            <button onClick={navNext} className="px-2 py-1 hover:bg-slate-100 rounded">›</button>
+          </div>
+          {calOpen && (<div><div className="fixed inset-0 z-20" onClick={() => setCalOpen(false)} /><MiniCalendar planningYear={state.year} selectedWeek={week} onPick={(wk) => { setWeek(Math.min(totalWeeks, Math.max(1, wk))); setCalOpen(false); }} /></div>)}
+        </div>
+        {admin && <button onClick={() => applyConges(view === "week" ? [week] : monthWeeks)} className="text-sm px-3 py-1.5 bg-orange-100 text-orange-800 rounded-md">Appliquer congés{view === "month" ? " (mois)" : ""}</button>}
+      </div>
+
+      {admin && (
+        <div className="mb-3 p-2 bg-white rounded-lg border border-slate-200">
+          <div className="text-xs text-slate-500 mb-1.5">Choisissez une activité puis touchez les cases :</div>
+          <div className="flex flex-wrap gap-1.5">
+            {state.activities.map((a) => (
+              <button key={a.id} onClick={() => { setBrush(a.id); setEraser(false); }}
+                className={"px-2.5 py-1 rounded text-xs border-2 " + (brush === a.id && !eraser ? "ring-2 ring-slate-800 ring-offset-1" : "")}
+                style={{ backgroundColor: a.color, color: a.text, borderColor: a.color === "#FFFFFF" ? "#cbd5e1" : a.color }}>
+                {a.label}{a.fixed && a.fixed.length ? " (fixe)" : ""}
+              </button>
+            ))}
+            <button onClick={() => setEraser(true)} className={"px-2.5 py-1 rounded text-xs border-2 border-slate-300 " + (eraser ? "ring-2 ring-slate-800 ring-offset-1 bg-slate-100" : "bg-white")}>Gomme</button>
+          </div>
+        </div>
+      )}
+
+      {view === "week" ? (
+        <WeekGrid state={state} update={update} week={week} brush={brush} eraser={eraser} admin={admin} />
+      ) : (
+        <div className="space-y-5">
+          {monthWeeks.map((w) => {
+            const m = mondayOfISOWeek(w, state.year);
+            return (
+              <div key={w}>
+                <button onClick={() => { setWeek(w); setView("week"); }} className="text-xs font-medium text-slate-500 mb-1 hover:text-slate-800">Semaine {w} - {fmtDM(m)} à {fmtDM(addDays(m, 6))} (ouvrir)</button>
+                <WeekGrid state={state} update={update} week={w} brush={brush} eraser={eraser} admin={admin} />
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="text-xs text-slate-400 mt-2">Jours fériés (France + La Réunion) en noir sauf l'astreinte. Week-end : astreinte seule.</p>
+    </div>
+  );
+}
+
+function CongesTab({ state, update, admin }) {
+  const totalWeeks = isoWeeksInYear(state.year);
+  const weeks = []; for (let i = 1; i <= totalWeeks; i++) weeks.push(i);
+  const [brush, setBrush] = useState("conge");
+  const [mode, setMode] = useState("year");
+  const [week, setWeek] = useState(getCurrentWeek(state.year));
+  const [calOpen, setCalOpen] = useState(false);
+
+  function setWeekAll(pid, w) {
+    if (!admin) return;
+    update((s) => {
+      const all = WEEKDAYS.every((d) => s.conges[pid + ":" + w + ":" + d.id] === brush);
+      WEEKDAYS.forEach((d) => { const k = pid + ":" + w + ":" + d.id; if (all) delete s.conges[k]; else s.conges[k] = brush; });
+    });
+  }
+  function setDay(pid, w, dayId) {
+    if (!admin) return;
+    update((s) => { const k = pid + ":" + w + ":" + dayId; if (s.conges[k] === brush) delete s.conges[k]; else s.conges[k] = brush; });
+  }
+  function countWeek(w) { return state.team.filter((p) => weekHasLeave(state, p.id, w)).length; }
+
+  const monthSpans = []; let cur = null;
+  weeks.forEach((w) => { const th = addDays(mondayOfISOWeek(w, state.year), 3); const label = MONTHS[th.getMonth()]; if (cur && cur.label === label) cur.span++; else { cur = { label, span: 1 }; monthSpans.push(cur); } });
+  const monday = mondayOfISOWeek(week, state.year);
+
+  return (
+    <div>
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <div className="flex bg-white rounded-lg border border-slate-200 p-0.5">
+          <button onClick={() => setMode("year")} className={"px-3 py-1.5 rounded-md text-sm " + (mode === "year" ? "bg-slate-800 text-white" : "text-slate-600")}>Année (semaines)</button>
+          <button onClick={() => setMode("weekdays")} className={"px-3 py-1.5 rounded-md text-sm " + (mode === "weekdays" ? "bg-slate-800 text-white" : "text-slate-600")}>Semaine (jours)</button>
+        </div>
+        {admin ? (
+          <><span className="text-sm text-slate-500">Statut :</span>
+          {CONGE_STATUSES.map((s) => <button key={s.id} onClick={() => setBrush(s.id)} className={"px-3 py-1 rounded text-xs border-2 " + (brush === s.id ? "ring-2 ring-slate-800 ring-offset-1" : "")} style={{ backgroundColor: s.color, color: s.text, borderColor: s.color }}>{s.label}</button>)}</>
+        ) : (
+          <div className="flex gap-2 flex-wrap text-xs">{CONGE_STATUSES.map((s) => <span key={s.id} className="px-2 py-0.5 rounded" style={{ backgroundColor: s.color, color: s.text }}>{s.label}</span>)}</div>
+        )}
+        <span className="ml-auto text-xs text-slate-500">Alerte si plus de {state.congeMax} absents/sem.</span>
+      </div>
+
+      {mode === "year" ? (
+        <div>
+          <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+            <table className="border-collapse text-xs">
+              <thead>
+                <tr><th rowSpan={3} className="sticky left-0 bg-slate-100 z-10 border border-slate-200 p-1 w-16">Médecin</th>
+                  {monthSpans.map((m, i) => <th key={i} colSpan={m.span} className="border border-slate-200 p-1 bg-slate-100 text-slate-600">{m.label}</th>)}</tr>
+                <tr>{weeks.map((w) => <th key={w} className="border border-slate-200 px-1 bg-slate-50 text-slate-400 font-normal" style={{ writingMode: "vertical-rl" }}>S{w}</th>)}</tr>
+                <tr>{weeks.map((w) => { const c = countWeek(w); const over = c > state.congeMax; return <th key={w} className={"border border-slate-200 text-[9px] font-bold " + (over ? "bg-red-200 text-red-700" : "bg-slate-50 text-slate-400")}>{c || ""}</th>; })}</tr>
+              </thead>
+              <tbody>
+                {state.team.map((p) => (
+                  <tr key={p.id}>
+                    <th className="sticky left-0 bg-white z-10 border border-slate-200 p-1 text-left font-medium">{p.name}</th>
+                    {weeks.map((w) => {
+                      const sum = weekSummary(state, p.id, w);
+                      let style = {};
+                      if (sum) { const obj = CONGE_STATUSES.find((x) => x.id === sum.status); if (sum.full) style = { backgroundColor: obj.color }; else style = { background: "repeating-linear-gradient(45deg," + obj.color + "," + obj.color + " 3px,#ffffff 3px,#ffffff 6px)" }; }
+                      return <td key={w} onClick={() => setWeekAll(p.id, w)} className={"border border-slate-200 w-5 h-6 " + (admin ? "cursor-pointer hover:opacity-70" : "")} style={style} title={p.name + " S" + w} />;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-slate-400 mt-2">{admin ? "Touchez une semaine pour (dé)poser le statut sur la semaine entière. Pour un congé en milieu de semaine, utilisez « Semaine (jours) »." : "Lecture seule."} Cases hachurées = semaine partielle.</p>
+        </div>
+      ) : (
+        <div>
+          <div className="relative mb-3 w-max">
+            <div className="flex items-center gap-1 bg-white rounded-lg border border-slate-200 p-1">
+              <button onClick={() => setWeek(Math.max(1, week - 1))} className="px-2 py-1 hover:bg-slate-100 rounded">‹</button>
+              <button onClick={() => setCalOpen(!calOpen)} className="px-3 text-center hover:bg-slate-50 rounded py-0.5">
+                <div className="font-semibold text-sm">Semaine {week} ▾</div>
+                <div className="text-xs text-slate-500">{fmtDM(monday)} - {fmtDM(addDays(monday, 4))}</div>
+              </button>
+              <button onClick={() => setWeek(Math.min(totalWeeks, week + 1))} className="px-2 py-1 hover:bg-slate-100 rounded">›</button>
+            </div>
+            {calOpen && (<div><div className="fixed inset-0 z-20" onClick={() => setCalOpen(false)} /><MiniCalendar planningYear={state.year} selectedWeek={week} onPick={(wk) => { setWeek(Math.min(totalWeeks, Math.max(1, wk))); setCalOpen(false); }} /></div>)}
+          </div>
+          <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+            <table className="border-collapse text-xs w-full table-fixed" style={{ minWidth: 520 }}>
+              <colgroup><col style={{ width: 90 }} />{WEEKDAYS.map((d) => <col key={d.id} />)}</colgroup>
+              <thead>
+                <tr><th className="sticky left-0 bg-slate-100 z-10 border border-slate-200 p-1">Médecin</th>
+                  {WEEKDAYS.map((d, i) => <th key={d.id} className="border border-slate-200 p-1 bg-slate-100">{d.label}<div className="font-normal text-slate-400">{fmtDM(addDays(monday, i))}</div></th>)}</tr>
+              </thead>
+              <tbody>
+                {state.team.map((p) => (
+                  <tr key={p.id}>
+                    <th className="sticky left-0 bg-white z-10 border border-slate-200 p-1 text-left font-medium">{p.name}</th>
+                    {WEEKDAYS.map((d) => {
+                      const obj = CONGE_STATUSES.find((x) => x.id === state.conges[p.id + ":" + week + ":" + d.id]);
+                      return <td key={d.id} onClick={() => setDay(p.id, week, d.id)} className={"border border-slate-200 h-9 text-center " + (admin ? "cursor-pointer hover:opacity-70" : "")} style={obj ? { backgroundColor: obj.color, color: obj.text } : {}}><span className="text-[9px]">{obj ? obj.label : ""}</span></td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-slate-400 mt-2">{admin ? "Touchez chaque jour pour poser un congé qui commence ou finit en milieu de semaine." : "Lecture seule."}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AstreinteTab({ state, update, admin }) {
+  const totalWeeks = isoWeeksInYear(state.year);
+  const weeks = []; for (let i = 1; i <= totalWeeks; i++) weeks.push(i);
+  const names = state.team.map((p) => p.name);
+  const holidays = holidaysForYear(state.year);
+  function setField(w, field, val) { update((s) => { if (!s.astreinte[w]) s.astreinte[w] = {}; s.astreinte[w][field] = val; }); }
+  function Sel(props) {
+    const val = (state.astreinte[props.w] || {})[props.field] || "";
+    if (!admin) return <div className="text-center">{val || "-"}</div>;
+    return <select value={val} onChange={(e) => setField(props.w, props.field, e.target.value)} className="w-full px-1 py-0.5 border border-slate-200 rounded text-xs bg-white"><option value="">-</option>{names.map((n) => <option key={n} value={n}>{n}</option>)}</select>;
+  }
+  function holidayFor(w, field) {
+    const m = mondayOfISOWeek(w, state.year);
+    if (field === "weekend") { const arr = [4, 5, 6].map((o) => holidays[dateKey(addDays(m, o))]).filter(Boolean); return arr.length ? arr.join(" / ") : null; }
+    if (NIGHT_OFFSET[field] !== undefined) return holidays[dateKey(addDays(m, NIGHT_OFFSET[field]))] || null;
+    return null;
+  }
+  function Cell(props) {
+    const hol = holidayFor(props.w, props.field);
+    return <td className={"border border-slate-200 p-1 " + (hol ? "bg-rose-100 ring-1 ring-rose-300" : (props.base || ""))} title={hol || ""}><Sel w={props.w} field={props.field} />{hol && <div className="text-[8px] text-rose-600 text-center font-medium leading-tight mt-0.5 truncate">{hol}</div>}</td>;
+  }
+  return (
+    <div>
+      <p className="text-sm text-slate-500 mb-3">Astreinte par soir (Lun à Jeu), une personne pour le week-end (ven. soir à dim.). Les jours fériés sont surlignés en rose.</p>
+      <div className="overflow-x-auto bg-white rounded-lg border border-slate-200" style={{ maxHeight: 560 }}>
+        <table className="border-collapse text-xs w-full">
+          <thead className="sticky top-0"><tr className="bg-slate-100">
+            <th className="border border-slate-200 p-1.5">Sem.</th><th className="border border-slate-200 p-1.5">Dates</th>
+            <th className="border border-slate-200 p-1.5 bg-orange-50">Hospit 1</th><th className="border border-slate-200 p-1.5 bg-orange-50">Hospit 2</th>
+            <th className="border border-slate-200 p-1.5 bg-blue-50">Lun</th><th className="border border-slate-200 p-1.5 bg-blue-50">Mar</th>
+            <th className="border border-slate-200 p-1.5 bg-blue-50">Mer</th><th className="border border-slate-200 p-1.5 bg-blue-50">Jeu</th>
+            <th className="border border-slate-200 p-1.5 bg-amber-50">Week-end</th>
+          </tr></thead>
+          <tbody>
+            {weeks.map((w) => { const m = mondayOfISOWeek(w, state.year); return (
+              <tr key={w} className="hover:bg-slate-50">
+                <td className="border border-slate-200 p-1 text-center font-medium">{w}</td>
+                <td className="border border-slate-200 p-1 text-center text-slate-500 whitespace-nowrap">{fmtDM(m)} - {fmtDM(addDays(m, 6))}</td>
+                <td className="border border-slate-200 p-1"><Sel w={w} field="chef1" /></td>
+                <td className="border border-slate-200 p-1"><Sel w={w} field="chef2" /></td>
+                <Cell w={w} field="lun" /><Cell w={w} field="mar" /><Cell w={w} field="mer" /><Cell w={w} field="jeu" />
+                <Cell w={w} field="weekend" base="bg-amber-50" />
+              </tr>
+            ); })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function DashboardTab({ state }) {
+  const counts = {};
+  Object.keys(state.hebdo).forEach((k) => { const pid = k.split(":")[1]; const aid = state.hebdo[k]; if (!counts[pid]) counts[pid] = {}; counts[pid][aid] = (counts[pid][aid] || 0) + 1; });
+  const holidays = holidaysForYear(state.year);
+  const astCount = {};
+  Object.keys(state.astreinte).forEach((wk) => {
+    const a = state.astreinte[wk]; const m = mondayOfISOWeek(parseInt(wk, 10), state.year);
+    function ensure(n) { if (!astCount[n]) astCount[n] = { sem: 0, we: 0, feries: 0 }; }
+    NIGHTS.forEach((d) => { if (a[d]) { ensure(a[d]); astCount[a[d]].sem++; if (holidays[dateKey(addDays(m, NIGHT_OFFSET[d]))]) astCount[a[d]].feries++; } });
+    if (a.weekend) { ensure(a.weekend); astCount[a.weekend].we++; [4, 5, 6].forEach((o) => { if (holidays[dateKey(addDays(m, o))]) astCount[a.weekend].feries++; }); }
+  });
+  const congeCount = {};
+  Object.keys(state.conges).forEach((k) => { const st = state.conges[k]; if (st === "conge" || st === "valide") { const pid = k.split(":")[0]; congeCount[pid] = (congeCount[pid] || 0) + 1; } });
+  return (
+    <div className="space-y-5">
+      <section>
+        <h3 className="font-semibold text-slate-700 mb-2 text-sm">Demi-journées par activité et par médecin</h3>
+        <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+          <table className="border-collapse text-xs w-full">
+            <thead><tr className="bg-slate-100"><th className="border border-slate-200 p-1.5 text-left">Médecin</th>{state.activities.map((a) => <th key={a.id} className="border border-slate-200 p-1" style={{ backgroundColor: a.color, color: a.text }}>{a.label}</th>)}</tr></thead>
+            <tbody>{state.team.map((p) => (<tr key={p.id}><td className="border border-slate-200 p-1.5 font-medium">{p.name}</td>{state.activities.map((a) => <td key={a.id} className="border border-slate-200 p-1 text-center text-slate-600">{(counts[p.id] && counts[p.id][a.id]) || ""}</td>)}</tr>))}</tbody>
+          </table>
+        </div>
+      </section>
+      <section className="grid md:grid-cols-2 gap-5">
+        <div>
+          <h3 className="font-semibold text-slate-700 mb-2 text-sm">Équité des astreintes</h3>
+          <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+            <table className="border-collapse text-sm w-full">
+              <thead><tr className="bg-slate-100 text-xs"><th className="border border-slate-200 p-1.5 text-left">Médecin</th><th className="border border-slate-200 p-1.5">Nuits</th><th className="border border-slate-200 p-1.5">WE</th><th className="border border-slate-200 p-1.5 bg-rose-50">Fériés</th><th className="border border-slate-200 p-1.5">Total</th></tr></thead>
+              <tbody>{state.team.map((p) => { const c = astCount[p.name] || { sem: 0, we: 0, feries: 0 }; return (<tr key={p.id}><td className="border border-slate-200 p-1.5 font-medium">{p.name}</td><td className="border border-slate-200 p-1.5 text-center">{c.sem}</td><td className="border border-slate-200 p-1.5 text-center">{c.we}</td><td className="border border-slate-200 p-1.5 text-center font-semibold text-rose-600 bg-rose-50">{c.feries || ""}</td><td className="border border-slate-200 p-1.5 text-center font-semibold">{c.sem + c.we}</td></tr>); })}</tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h3 className="font-semibold text-slate-700 mb-2 text-sm">Jours de congé posés</h3>
+          <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+            <table className="border-collapse text-sm w-full">
+              <thead><tr className="bg-slate-100 text-xs"><th className="border border-slate-200 p-1.5 text-left">Médecin</th><th className="border border-slate-200 p-1.5">Jours (congé + validé)</th></tr></thead>
+              <tbody>{state.team.map((p) => <tr key={p.id}><td className="border border-slate-200 p-1.5 font-medium">{p.name}</td><td className="border border-slate-200 p-1.5 text-center">{congeCount[p.id] || 0}</td></tr>)}</tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ConfigTab({ state, update }) {
+  const [newMember, setNewMember] = useState("");
+  const [newAct, setNewAct] = useState("");
+  const cols = []; WEEKDAYS.forEach((d) => ["am", "pm"].forEach((h) => cols.push({ key: d.id + ":" + h, day: d, half: h })));
+  function toggleIndispo(pid, key) { update((s) => { if (!s.indispo[pid]) s.indispo[pid] = {}; if (s.indispo[pid][key]) delete s.indispo[pid][key]; else s.indispo[pid][key] = true; }); }
+  function toggleFixed(aid, key) { update((s) => { const a = s.activities.find((x) => x.id === aid); if (!a.fixed) a.fixed = []; if (a.fixed.indexOf(key) >= 0) a.fixed = a.fixed.filter((k) => k !== key); else a.fixed = a.fixed.concat([key]); }); }
+  return (
+    <div className="space-y-5 max-w-5xl">
+      <div className="grid md:grid-cols-2 gap-5">
+        <section>
+          <h3 className="font-semibold text-slate-700 mb-2 text-sm">Équipe médicale</h3>
+          <div className="bg-white rounded-lg border border-slate-200 p-3 space-y-1.5">
+            {state.team.map((p) => (
+              <div key={p.id} className="flex items-center gap-2">
+                <input value={p.name} onChange={(e) => update((s) => { s.team.find((x) => x.id === p.id).name = e.target.value; })} className="w-24 px-2 py-1 border border-slate-200 rounded text-sm" />
+                <input value={p.note || ""} placeholder="note" onChange={(e) => update((s) => { s.team.find((x) => x.id === p.id).note = e.target.value; })} className="flex-1 px-2 py-1 border border-slate-200 rounded text-xs" />
+                <button onClick={() => update((s) => { s.team = s.team.filter((x) => x.id !== p.id); })} className="px-2 text-slate-400 hover:text-red-500">x</button>
+              </div>
+            ))}
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+              <input value={newMember} onChange={(e) => setNewMember(e.target.value)} placeholder="Nouveau médecin…" className="flex-1 px-2 py-1 border border-slate-200 rounded text-sm" />
+              <button onClick={() => { if (newMember.trim()) { update((s) => s.team.push({ id: "p" + Date.now(), name: newMember.trim(), note: "" })); setNewMember(""); } }} className="px-3 py-1 bg-slate-800 text-white rounded">+</button>
+            </div>
+          </div>
+        </section>
+        <section>
+          <h3 className="font-semibold text-slate-700 mb-2 text-sm">Réglages</h3>
+          <div className="bg-white rounded-lg border border-slate-200 p-3 space-y-3 text-sm">
+            <div className="flex items-center gap-2">Alerte congés &gt; <input type="number" min={1} value={state.congeMax} onChange={(e) => update((s) => { s.congeMax = parseInt(e.target.value, 10) || 1; })} className="w-16 px-2 py-1 border border-slate-200 rounded" /> absents</div>
+            <div className="flex items-center gap-2">Cible Hospit / jour <input type="number" min={0} value={state.targetHospit} onChange={(e) => update((s) => { s.targetHospit = parseInt(e.target.value, 10) || 0; })} className="w-16 px-2 py-1 border border-slate-200 rounded" /></div>
+            <div className="flex items-center gap-2">Cible avis / jour <input type="number" min={0} value={state.targetAvis} onChange={(e) => update((s) => { s.targetAvis = parseInt(e.target.value, 10) || 0; })} className="w-16 px-2 py-1 border border-slate-200 rounded" /></div>
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-100">Code admin <input value={state.adminPin} onChange={(e) => update((s) => { s.adminPin = e.target.value; })} className="w-32 px-2 py-1 border border-slate-200 rounded" /></div>
+            <div><input type="number" value={state.year} onChange={(e) => update((s) => { s.year = parseInt(e.target.value, 10) || s.year; })} className="w-24 px-2 py-1 border border-slate-200 rounded" /> <span className="text-slate-500">année</span></div>
+          </div>
+        </section>
+      </div>
+
+      <section>
+        <h3 className="font-semibold text-slate-700 mb-2 text-sm">Staffs récurrents</h3>
+        <div className="bg-white rounded-lg border border-slate-200 p-3 space-y-1.5 max-w-2xl">
+          {WEEKDAYS.map((d) => (
+            <div key={d.id} className="flex items-center gap-2"><span className="w-20 text-sm text-slate-600">{d.label}</span><input value={(state.staffRecurring && state.staffRecurring[d.id]) || ""} placeholder="(aucun)" onChange={(e) => update((s) => { if (!s.staffRecurring) s.staffRecurring = {}; s.staffRecurring[d.id] = e.target.value; })} className="flex-1 px-2 py-1 border border-slate-200 rounded text-sm" /></div>
+          ))}
+          <p className="text-xs text-slate-400 pt-1">Réa péd 14h30 s'ajoute le jeudi des semaines paires.</p>
+        </div>
+      </section>
+
+      <section>
+        <h3 className="font-semibold text-slate-700 mb-2 text-sm">Indisponibilités (temps partiel)</h3>
+        <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+          <table className="border-collapse text-xs">
+            <thead><tr><th rowSpan={2} className="border border-slate-200 p-1.5 bg-slate-100 sticky left-0 z-10">Médecin</th>{WEEKDAYS.map((d) => <th key={d.id} colSpan={2} className="border border-slate-200 p-1 bg-slate-100">{d.label}</th>)}</tr>
+              <tr>{WEEKDAYS.map((d) => ["AM", "PM"].map((h) => <th key={d.id + h} className="border border-slate-200 px-1.5 bg-slate-50 text-slate-400 font-normal">{h}</th>))}</tr></thead>
+            <tbody>{state.team.map((p) => (<tr key={p.id}><th className="border border-slate-200 p-1.5 text-left sticky left-0 bg-white z-10 font-medium">{p.name}</th>{cols.map((c) => { const off = state.indispo[p.id] && state.indispo[p.id][c.key]; return <td key={c.key} onClick={() => toggleIndispo(p.id, c.key)} className={"border border-slate-200 w-6 h-6 cursor-pointer " + (off ? "bg-slate-900" : "hover:bg-slate-100")} />; })}</tr>))}</tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h3 className="font-semibold text-slate-700 mb-2 text-sm">Activités et couleurs</h3>
+        <div className="bg-white rounded-lg border border-slate-200 p-3 space-y-1.5 max-w-2xl">
+          {state.activities.map((a) => (
+            <div key={a.id} className="flex items-center gap-2">
+              <input type="color" value={a.color} onChange={(e) => update((s) => { s.activities.find((x) => x.id === a.id).color = e.target.value; })} className="w-8 h-8 rounded border border-slate-200" />
+              <input value={a.label} onChange={(e) => update((s) => { s.activities.find((x) => x.id === a.id).label = e.target.value; })} className="flex-1 px-2 py-1 border border-slate-200 rounded text-sm" />
+              <button onClick={() => update((s) => { const x = s.activities.find((y) => y.id === a.id); x.text = x.text === "#FFFFFF" ? "#000000" : "#FFFFFF"; })} className="px-2 py-1 text-xs border border-slate-200 rounded" style={{ backgroundColor: a.color, color: a.text }}>Aa</button>
+              <button onClick={() => update((s) => { s.activities = s.activities.filter((x) => x.id !== a.id); })} className="px-2 text-slate-400 hover:text-red-500">x</button>
+            </div>
+          ))}
+          <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+            <input value={newAct} onChange={(e) => setNewAct(e.target.value)} placeholder="Nouvelle activité…" className="flex-1 px-2 py-1 border border-slate-200 rounded text-sm" />
+            <button onClick={() => { if (newAct.trim()) { update((s) => s.activities.push({ id: "a" + Date.now(), label: newAct.trim(), color: "#cccccc", text: "#000000", fixed: [] })); setNewAct(""); } }} className="px-3 py-1 bg-slate-800 text-white rounded">+</button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h3 className="font-semibold text-slate-700 mb-2 text-sm">Créneaux fixes</h3>
+        <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+          <table className="border-collapse text-xs">
+            <thead><tr><th rowSpan={2} className="border border-slate-200 p-1.5 bg-slate-100 sticky left-0 z-10">Activité</th>{WEEKDAYS.map((d) => <th key={d.id} colSpan={2} className="border border-slate-200 p-1 bg-slate-100">{d.label}</th>)}</tr>
+              <tr>{WEEKDAYS.map((d) => ["AM", "PM"].map((h) => <th key={d.id + h} className="border border-slate-200 px-1.5 bg-slate-50 text-slate-400 font-normal">{h}</th>))}</tr></thead>
+            <tbody>{state.activities.map((a) => (<tr key={a.id}><th className="border border-slate-200 p-1.5 text-left sticky left-0 z-10 font-medium" style={{ backgroundColor: a.color, color: a.text }}>{a.label}</th>{cols.map((c) => { const on = (a.fixed || []).indexOf(c.key) >= 0; return <td key={c.key} onClick={() => toggleFixed(a.id, c.key)} className={"border border-slate-200 w-6 h-6 cursor-pointer text-center " + (on ? "bg-slate-800 text-white" : "hover:bg-slate-100")}>{on ? "x" : ""}</td>; })}</tr>))}</tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
